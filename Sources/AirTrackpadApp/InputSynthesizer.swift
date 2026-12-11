@@ -3,7 +3,77 @@ import ApplicationServices
 import Carbon.HIToolbox
 import CoreGraphics
 import Foundation
+import os
 import AirTrackpadCore
+
+private final class ClipboardRestorer: @unchecked Sendable {
+    private var savedItems: [[NSPasteboard.PasteboardType: Data]]?
+    private var pendingRestoreWorkItem: DispatchWorkItem?
+    private var expectedChangeCount: Int?
+
+    func preparePaste(text: String) {
+        pendingRestoreWorkItem?.cancel()
+        pendingRestoreWorkItem = nil
+
+        let pasteboard = NSPasteboard.general
+        if savedItems == nil {
+            savedItems = snapshot(pasteboard)
+        }
+
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        expectedChangeCount = pasteboard.changeCount
+    }
+
+    func scheduleRestore(after delay: TimeInterval = 0.22) {
+        pendingRestoreWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.restoreIfUnchanged()
+        }
+        pendingRestoreWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func restoreIfUnchanged() {
+        pendingRestoreWorkItem = nil
+        guard let saved = savedItems, let expected = expectedChangeCount else { return }
+        savedItems = nil
+        expectedChangeCount = nil
+
+        let pasteboard = NSPasteboard.general
+        guard pasteboard.changeCount == expected else { return }
+
+        pasteboard.clearContents()
+        guard !saved.isEmpty else { return }
+
+        let items: [NSPasteboardItem] = saved.compactMap { entry in
+            guard !entry.isEmpty else { return nil }
+            let item = NSPasteboardItem()
+            for (type, data) in entry {
+                item.setData(data, forType: type)
+            }
+            return item
+        }
+        if !items.isEmpty {
+            pasteboard.writeObjects(items)
+        }
+    }
+
+    private func snapshot(_ pasteboard: NSPasteboard) -> [[NSPasteboard.PasteboardType: Data]] {
+        guard let items = pasteboard.pasteboardItems, !items.isEmpty else {
+            return []
+        }
+        return items.map { item in
+            var dict: [NSPasteboard.PasteboardType: Data] = [:]
+            for type in item.types {
+                if let data = item.data(forType: type) {
+                    dict[type] = data
+                }
+            }
+            return dict
+        }
+    }
+}
 
 public final class InputSynthesizer: @unchecked Sendable {
     private final class DynamicSymbols: @unchecked Sendable {
@@ -118,8 +188,38 @@ public final class InputSynthesizer: @unchecked Sendable {
     private var pinchOwner: UUID?
     private var shortcutAccumulatedDelta: Double = 0
 
+    private let asciiCapableLock = OSAllocatedUnfairLock(initialState: true)
+    private var inputSourceObserver: NSObjectProtocol?
+    private let clipboardRestorer = ClipboardRestorer()
+
     public init(pinchEngine: PinchEngine = .nativeType29) {
         self.currentPinchEngine = pinchEngine
+        DispatchQueue.main.async { [weak self] in
+            self?.refreshInputSourceStateOnMain()
+            self?.inputSourceObserver = DistributedNotificationCenter.default().addObserver(
+                forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                self?.refreshInputSourceStateOnMain()
+            }
+        }
+    }
+
+    deinit {
+        if let observer = inputSourceObserver {
+            DistributedNotificationCenter.default().removeObserver(observer)
+        }
+    }
+
+    private func refreshInputSourceStateOnMain() {
+        guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+              let raw = TISGetInputSourceProperty(source, kTISPropertyInputSourceIsASCIICapable) else {
+            asciiCapableLock.withLock { $0 = false }
+            return
+        }
+        let isASCII = CFBooleanGetValue(Unmanaged<CFBoolean>.fromOpaque(raw).takeUnretainedValue())
+        asciiCapableLock.withLock { $0 = isASCII }
     }
 
     public func setPinchEngine(_ engine: PinchEngine) {
@@ -136,6 +236,18 @@ public final class InputSynthesizer: @unchecked Sendable {
         let resolvedClientID = clientID ?? Self.localClientID
         queue.async { [weak self] in
             self?.processLocked(message, clientID: resolvedClientID)
+        }
+    }
+
+    public func handleSecret(_ payload: SecretInputPayload, from clientID: UUID? = nil) {
+        _ = clientID
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.cancelMomentumLocked()
+            if self.isDragging {
+                self.dragEndLocked()
+            }
+            self.typeSecretLocked(payload)
         }
     }
 
@@ -291,6 +403,23 @@ public final class InputSynthesizer: @unchecked Sendable {
                 dragEndLocked()
             }
             triggerLookUpLocked()
+
+        case .key(let specialKey, let modifiers):
+            cancelMomentumLocked()
+            if isDragging {
+                dragEndLocked()
+            }
+            handleSpecialKeyLocked(specialKey, modifiers: modifiers)
+
+        case .typeText(let text, let submit):
+            cancelMomentumLocked()
+            if isDragging {
+                dragEndLocked()
+            }
+            typeTextViaPasteLocked(text: text, submit: submit)
+
+        case .typeSecret:
+            break
 
         case .ping:
             break
@@ -933,6 +1062,120 @@ public final class InputSynthesizer: @unchecked Sendable {
                 modUp.post(tap: .cghidEventTap)
             }
             usleep(3000)
+        }
+    }
+
+    // MARK: - Keyboard, Text & Encrypted Secret Input
+
+    private func handleSpecialKeyLocked(_ key: SpecialKey, modifiers: [KeyModifier]) {
+        if key == .slash && modifiers.isEmpty {
+            if asciiCapableLock.withLock({ $0 }) {
+                postKeyChordLocked(virtualKey: CGKeyCode(kVK_ANSI_Slash), flags: [])
+            } else {
+                typeTextViaPasteLocked(text: "/", submit: false)
+            }
+            return
+        }
+
+        let virtualKey = Self.virtualKeyCode(for: key)
+        var flags = CGEventFlags()
+        for mod in modifiers {
+            switch mod {
+            case .shift: flags.insert(.maskShift)
+            case .ctrl: flags.insert(.maskControl)
+            case .alt: flags.insert(.maskAlternate)
+            case .cmd: flags.insert(.maskCommand)
+            }
+        }
+        postKeyChordLocked(virtualKey: virtualKey, flags: flags)
+    }
+
+    private static func virtualKeyCode(for key: SpecialKey) -> CGKeyCode {
+        switch key {
+        case .slash: return CGKeyCode(kVK_ANSI_Slash)
+        case .enter: return CGKeyCode(kVK_Return)
+        case .escape: return CGKeyCode(kVK_Escape)
+        case .tab: return CGKeyCode(kVK_Tab)
+        case .backspace: return CGKeyCode(kVK_Delete)
+        case .delete: return CGKeyCode(kVK_ForwardDelete)
+        case .up: return CGKeyCode(kVK_UpArrow)
+        case .down: return CGKeyCode(kVK_DownArrow)
+        case .left: return CGKeyCode(kVK_LeftArrow)
+        case .right: return CGKeyCode(kVK_RightArrow)
+        case .space: return CGKeyCode(kVK_Space)
+        case .home: return CGKeyCode(kVK_Home)
+        case .end: return CGKeyCode(kVK_End)
+        case .a: return CGKeyCode(kVK_ANSI_A)
+        case .c: return CGKeyCode(kVK_ANSI_C)
+        case .v: return CGKeyCode(kVK_ANSI_V)
+        case .x: return CGKeyCode(kVK_ANSI_X)
+        case .z: return CGKeyCode(kVK_ANSI_Z)
+        }
+    }
+
+    private func typeTextViaPasteLocked(text: String, submit: Bool) {
+        let restorer = clipboardRestorer
+        let ready = DispatchSemaphore(value: 0)
+        DispatchQueue.main.async {
+            restorer.preparePaste(text: text)
+            ready.signal()
+        }
+        _ = ready.wait(timeout: .now() + .milliseconds(500))
+
+        usleep(12_000)
+        postKeyChordLocked(virtualKey: CGKeyCode(kVK_ANSI_V), flags: .maskCommand)
+
+        if submit {
+            usleep(40_000)
+            postKeyChordLocked(virtualKey: CGKeyCode(kVK_Return), flags: [])
+        }
+
+        DispatchQueue.main.async {
+            restorer.scheduleRestore(after: 0.22)
+        }
+    }
+
+    private func typeSecretLocked(_ payload: SecretInputPayload) {
+        if let username = payload.username, !username.isEmpty {
+            postUnicodeCharactersLocked(username)
+            usleep(35_000)
+            postKeyChordLocked(virtualKey: CGKeyCode(kVK_Tab), flags: [])
+            usleep(50_000)
+        }
+
+        postUnicodeCharactersLocked(payload.text)
+
+        if payload.submit {
+            usleep(40_000)
+            postKeyChordLocked(virtualKey: CGKeyCode(kVK_Return), flags: [])
+        }
+    }
+
+    private func postUnicodeCharactersLocked(_ text: String) {
+        for scalar in text.unicodeScalars {
+            if scalar == "\n" || scalar == "\r" {
+                postKeyChordLocked(virtualKey: CGKeyCode(kVK_Return), flags: [])
+                usleep(4_000)
+                continue
+            }
+            if scalar == "\t" {
+                postKeyChordLocked(virtualKey: CGKeyCode(kVK_Tab), flags: [])
+                usleep(4_000)
+                continue
+            }
+
+            var utf16 = Array(String(scalar).utf16)
+            if let keyDown = CGEvent(keyboardEventSource: eventSource, virtualKey: 0, keyDown: true) {
+                keyDown.flags = []
+                keyDown.keyboardSetUnicodeString(stringLength: utf16.count, unicodeString: &utf16)
+                keyDown.post(tap: .cghidEventTap)
+            }
+            usleep(4_000)
+            if let keyUp = CGEvent(keyboardEventSource: eventSource, virtualKey: 0, keyDown: false) {
+                keyUp.flags = []
+                keyUp.post(tap: .cghidEventTap)
+            }
+            usleep(5_000)
         }
     }
 }

@@ -1,4 +1,12 @@
 import { GestureEngine } from './gesture-engine.js';
+import { encryptSecretPayload } from './secret-crypto.js';
+import {
+  loadPresets,
+  savePresets,
+  addPreset,
+  removePreset,
+  resetPresets
+} from './presets.js';
 
 const STORAGE_TOKEN_KEY = 'airtrackpad_token';
 const STORAGE_OVERRIDDEN_URL_TOKEN_KEY = 'airtrackpad_overridden_url_token';
@@ -13,7 +21,12 @@ const defaultSettings = {
   dragRelayMs: 400,
   orientationLock: 'auto',
   showFeedbackPill: true,
-  keepAwake: false
+  keepAwake: false,
+  showQuickBar: true,
+  quickBarCollapsed: false,
+  aiAutoClose: true,
+  composeSubmitEnter: true,
+  secretSubmitEnter: true
 };
 
 function loadSettings() {
@@ -85,10 +98,49 @@ const naturalSpacesEl = document.getElementById('natural-spaces');
 const dragRelayEl = document.getElementById('drag-relay');
 const dragRelayValEl = document.getElementById('drag-relay-val');
 const orientationLockEl = document.getElementById('orientation-lock');
+const showQuickBarEl = document.getElementById('show-quick-bar');
 const feedbackPillEl = document.getElementById('feedback-pill');
 const keepAwakeEl = document.getElementById('keep-awake');
 
+const quickBarEl = document.getElementById('quick-bar');
+const collapseBarBtn = document.getElementById('collapse-bar-btn');
+const expandBarBtn = document.getElementById('expand-bar-btn');
+const openAiBtn = document.getElementById('open-ai-btn');
+const openKeyboardBtn = document.getElementById('open-keyboard-btn');
+const openSecretBtn = document.getElementById('open-secret-btn');
+
+const aiDialog = document.getElementById('ai-dialog');
+const aiManageBtn = document.getElementById('ai-manage-btn');
+const aiAutoCloseEl = document.getElementById('ai-auto-close');
+const aiSlashGridEl = document.getElementById('ai-slash-grid');
+const aiPhraseGridEl = document.getElementById('ai-phrase-grid');
+const aiManageCardEl = document.getElementById('ai-manage-card');
+const aiResetBtn = document.getElementById('ai-reset-btn');
+const addPresetForm = document.getElementById('add-preset-form');
+const presetLabelInput = document.getElementById('preset-label-input');
+const presetTextInput = document.getElementById('preset-text-input');
+const presetCategorySelect = document.getElementById('preset-category-select');
+const presetSubmitCheck = document.getElementById('preset-submit-check');
+
+const keyboardDialog = document.getElementById('keyboard-dialog');
+const keyboardForm = document.getElementById('keyboard-form');
+const composeInputEl = document.getElementById('compose-input');
+const composeSubmitEnterEl = document.getElementById('compose-submit-enter');
+const composeClearBtn = document.getElementById('compose-clear-btn');
+
+const secretDialog = document.getElementById('secret-dialog');
+const secretForm = document.getElementById('secret-form');
+const secretUsernameEl = document.getElementById('secret-username');
+const secretPasswordEl = document.getElementById('secret-password');
+const toggleSecretVisBtn = document.getElementById('toggle-secret-vis-btn');
+const secretSubmitEnterEl = document.getElementById('secret-submit-enter');
+const secretSendPwBtn = document.getElementById('secret-send-pw-btn');
+const secretSendBothBtn = document.getElementById('secret-send-both-btn');
+const secretStatusEl = document.getElementById('secret-status');
+
 let settings = loadSettings();
+let presets = loadPresets();
+let aiManageMode = false;
 let token = resolveToken();
 let ws = null;
 let reconnectTimer = null;
@@ -137,9 +189,32 @@ function gestureLabel(ev) {
       if (ev.dir === 'left') return ev.naturalSpaces ? '右侧桌面' : '左侧桌面';
       if (ev.dir === 'right') return ev.naturalSpaces ? '左侧桌面' : '右侧桌面';
       return null;
+    case 'key':
+      if (ev.key === 'enter' && Array.isArray(ev.modifiers) && ev.modifiers.includes('shift')) {
+        return '⇧↵ 换行';
+      }
+      if (ev.key === 'slash') return '按键 /';
+      if (ev.key === 'enter') return '↵ 回车';
+      if (ev.key === 'escape') return '⎋ Esc';
+      if (ev.key === 'tab') return '⇥ Tab';
+      if (ev.key === 'backspace') return '⌫ 退格';
+      if (ev.key === 'up') return '↑';
+      if (ev.key === 'down') return '↓';
+      return null;
+    case 'typeText':
+      return ev.submit ? '已发送并回车' : '已输入文本';
     default:
       return null;
   }
+}
+
+function isAnyModalOpen() {
+  return Boolean(
+    settingsDialog.open ||
+    aiDialog.open ||
+    keyboardDialog.open ||
+    secretDialog.open
+  );
 }
 
 function updateConnectionUI(state, detail = '') {
@@ -204,8 +279,18 @@ function syncSettingsUI() {
   dragRelayValEl.textContent = settings.dragRelayMs > 0 ? `${settings.dragRelayMs} ms` : '关闭';
 
   orientationLockEl.value = settings.orientationLock || 'auto';
+  showQuickBarEl.checked = Boolean(settings.showQuickBar);
   feedbackPillEl.checked = Boolean(settings.showFeedbackPill);
   keepAwakeEl.checked = Boolean(settings.keepAwake);
+
+  aiAutoCloseEl.checked = Boolean(settings.aiAutoClose);
+  composeSubmitEnterEl.checked = Boolean(settings.composeSubmitEnter);
+  secretSubmitEnterEl.checked = Boolean(settings.secretSubmitEnter);
+
+  const barEnabled = Boolean(settings.showQuickBar);
+  const collapsed = Boolean(settings.quickBarCollapsed);
+  quickBarEl.hidden = !barEnabled || collapsed;
+  expandBarBtn.hidden = !barEnabled || !collapsed;
 }
 
 function applySettingsUpdate(partial) {
@@ -242,7 +327,7 @@ function convertTouches(touchList) {
 trackpadEl.addEventListener(
   'touchstart',
   (e) => {
-    if (settingsDialog.open) return;
+    if (isAnyModalOpen()) return;
     e.preventDefault();
     ensureKeepAwakeActive();
     engine.touchStart(
@@ -258,7 +343,7 @@ trackpadEl.addEventListener(
 trackpadEl.addEventListener(
   'touchmove',
   (e) => {
-    if (settingsDialog.open) return;
+    if (isAnyModalOpen()) return;
     e.preventDefault();
     engine.touchMove(
       convertTouches(e.changedTouches),
@@ -273,7 +358,7 @@ trackpadEl.addEventListener(
 trackpadEl.addEventListener(
   'touchend',
   (e) => {
-    if (settingsDialog.open) return;
+    if (isAnyModalOpen()) return;
     e.preventDefault();
     engine.touchEnd(
       convertTouches(e.changedTouches),
@@ -294,6 +379,29 @@ trackpadEl.addEventListener(
   { passive: false }
 );
 
+function attachDialogLightDismiss(dialog) {
+  if ('closedBy' in HTMLDialogElement.prototype) return;
+  let pressedOutside = false;
+  const isOutside = (e) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  dialog.addEventListener('pointerdown', (e) => {
+    pressedOutside = isOutside(e);
+  });
+  dialog.addEventListener('pointerup', (e) => {
+    if (pressedOutside && isOutside(e)) {
+      dialog.close();
+    }
+    pressedOutside = false;
+  });
+  dialog.addEventListener('pointercancel', () => {
+    pressedOutside = false;
+  });
+}
+
+[settingsDialog, aiDialog, keyboardDialog, secretDialog].forEach(attachDialogLightDismiss);
+
 settingsBtn.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
 settingsBtn.addEventListener('click', () => {
   engine.cancelAll();
@@ -303,23 +411,289 @@ settingsBtn.addEventListener('click', () => {
   }
 });
 
-// Fallback light dismiss when clicking backdrop (Safari lacks <dialog closedby="any">)
-let pressedOutsideDialog = false;
-const isOutsideDialog = (e) => {
-  const r = settingsDialog.getBoundingClientRect();
-  return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-};
-settingsDialog.addEventListener('pointerdown', (e) => {
-  pressedOutsideDialog = isOutsideDialog(e);
+// Quick bar & key strip interactions
+quickBarEl.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+expandBarBtn.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+
+collapseBarBtn.addEventListener('click', () => {
+  applySettingsUpdate({ quickBarCollapsed: true });
 });
-settingsDialog.addEventListener('pointerup', (e) => {
-  if (pressedOutsideDialog && isOutsideDialog(e)) {
-    settingsDialog.close();
+
+expandBarBtn.addEventListener('click', () => {
+  applySettingsUpdate({ quickBarCollapsed: false });
+});
+
+function sendKeyEvent(btn) {
+  const key = btn.dataset.key;
+  if (!key) return;
+  const modsRaw = btn.dataset.mods || '';
+  const modifiers = modsRaw ? modsRaw.split(',').map((s) => s.trim()).filter(Boolean) : [];
+  sendEvent(modifiers.length ? { t: 'key', key, modifiers } : { t: 'key', key });
+}
+
+function bindQuickKeyControls(root) {
+  for (const btn of root.querySelectorAll('[data-key]')) {
+    if (btn.dataset.repeat === 'true') {
+      let delayTimer = null;
+      let repeatTimer = null;
+      let handledByPointer = false;
+
+      const clearRepeat = () => {
+        clearTimeout(delayTimer);
+        clearInterval(repeatTimer);
+        delayTimer = null;
+        repeatTimer = null;
+      };
+
+      btn.addEventListener('pointerdown', (e) => {
+        if (e.button && e.button !== 0) return;
+        handledByPointer = true;
+        sendKeyEvent(btn);
+        clearRepeat();
+        delayTimer = setTimeout(() => {
+          repeatTimer = setInterval(() => sendKeyEvent(btn), 70);
+        }, 380);
+      });
+      btn.addEventListener('pointerup', clearRepeat);
+      btn.addEventListener('pointercancel', clearRepeat);
+      btn.addEventListener('pointerleave', clearRepeat);
+      btn.addEventListener('click', () => {
+        if (handledByPointer) {
+          handledByPointer = false;
+          return;
+        }
+        sendKeyEvent(btn);
+      });
+    } else {
+      btn.addEventListener('click', () => sendKeyEvent(btn));
+    }
   }
-  pressedOutsideDialog = false;
+}
+
+bindQuickKeyControls(quickBarEl);
+bindQuickKeyControls(keyboardDialog);
+
+// AI presets dialog
+function renderPresets() {
+  aiSlashGridEl.innerHTML = '';
+  aiPhraseGridEl.innerHTML = '';
+
+  for (const preset of presets) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `preset-chip${preset.category === 'slash' ? ' is-slash' : ''}`;
+    btn.textContent = preset.label;
+
+    if (preset.submit) {
+      const badge = document.createElement('span');
+      badge.className = 'preset-badge';
+      badge.textContent = '↵';
+      btn.appendChild(badge);
+    }
+
+    if (aiManageMode) {
+      const del = document.createElement('span');
+      del.className = 'preset-del';
+      del.textContent = '×';
+      del.setAttribute('aria-label', `删除 ${preset.label}`);
+      btn.appendChild(del);
+    }
+
+    btn.addEventListener('click', () => {
+      if (aiManageMode) {
+        presets = removePreset(presets, preset.id);
+        savePresets(presets);
+        renderPresets();
+        return;
+      }
+
+      if (preset.text === '/' && !preset.submit) {
+        sendEvent({ t: 'key', key: 'slash' });
+      } else {
+        sendEvent({ t: 'typeText', text: preset.text, submit: Boolean(preset.submit) });
+      }
+
+      if (settings.aiAutoClose && aiDialog.open) {
+        aiDialog.close();
+      }
+    });
+
+    if (preset.category === 'slash') {
+      aiSlashGridEl.appendChild(btn);
+    } else {
+      aiPhraseGridEl.appendChild(btn);
+    }
+  }
+}
+
+openAiBtn.addEventListener('click', () => {
+  engine.cancelAll();
+  aiManageMode = false;
+  aiManageBtn.textContent = '管理';
+  aiManageCardEl.hidden = true;
+  renderPresets();
+  if (!aiDialog.open) {
+    aiDialog.showModal();
+  }
 });
-settingsDialog.addEventListener('pointercancel', () => {
-  pressedOutsideDialog = false;
+
+aiManageBtn.addEventListener('click', () => {
+  aiManageMode = !aiManageMode;
+  aiManageBtn.textContent = aiManageMode ? '完成管理' : '管理';
+  aiManageCardEl.hidden = !aiManageMode;
+  renderPresets();
+});
+
+aiAutoCloseEl.addEventListener('change', () => {
+  applySettingsUpdate({ aiAutoClose: aiAutoCloseEl.checked });
+});
+
+addPresetForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const label = presetLabelInput.value.trim();
+  const text = presetTextInput.value;
+  if (!text) return;
+  presets = addPreset(presets, {
+    label,
+    text,
+    submit: presetSubmitCheck.checked,
+    category: presetCategorySelect.value
+  });
+  savePresets(presets);
+  presetLabelInput.value = '';
+  presetTextInput.value = '';
+  renderPresets();
+});
+
+aiResetBtn.addEventListener('click', () => {
+  presets = resetPresets();
+  renderPresets();
+});
+
+// Keyboard / Voice dictation dialog
+openKeyboardBtn.addEventListener('click', () => {
+  engine.cancelAll();
+  syncSettingsUI();
+  if (!keyboardDialog.open) {
+    keyboardDialog.showModal();
+    composeInputEl.focus();
+  }
+});
+
+composeSubmitEnterEl.addEventListener('change', () => {
+  applySettingsUpdate({ composeSubmitEnter: composeSubmitEnterEl.checked });
+});
+
+composeClearBtn.addEventListener('click', () => {
+  composeInputEl.value = '';
+  composeInputEl.focus();
+});
+
+keyboardForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const text = composeInputEl.value;
+  if (!text) return;
+  sendEvent({ t: 'typeText', text, submit: Boolean(settings.composeSubmitEnter) });
+  composeInputEl.value = '';
+});
+
+// Encrypted password autofill dialog
+function setSecretStatus(text, kind = '') {
+  secretStatusEl.textContent = text;
+  secretStatusEl.classList.remove('ok', 'err');
+  if (kind) {
+    secretStatusEl.classList.add(kind);
+  }
+}
+
+function updateSecretButtons() {
+  const hasPassword = secretPasswordEl.value.length > 0;
+  const hasUser = secretUsernameEl.value.trim().length > 0;
+  secretSendPwBtn.disabled = !hasPassword;
+  secretSendBothBtn.disabled = !(hasPassword && hasUser);
+}
+
+function wipeSecretForm(keepStatus = false) {
+  secretUsernameEl.value = '';
+  secretPasswordEl.value = '';
+  secretPasswordEl.type = 'password';
+  toggleSecretVisBtn.textContent = '显示';
+  toggleSecretVisBtn.setAttribute('aria-pressed', 'false');
+  if (!keepStatus) {
+    setSecretStatus('');
+  }
+  updateSecretButtons();
+}
+
+function sendEncryptedSecret({ includeUsername }) {
+  const password = secretPasswordEl.value;
+  if (!password) {
+    setSecretStatus('请先填充或输入密码', 'err');
+    secretPasswordEl.focus();
+    return;
+  }
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    setSecretStatus('尚未连接 Mac，请先确认连接状态', 'err');
+    return;
+  }
+  if (!token) {
+    setSecretStatus('缺少配对 Token，请重新扫码连接', 'err');
+    return;
+  }
+
+  try {
+    const username = includeUsername ? secretUsernameEl.value.trim() : '';
+    const envelope = encryptSecretPayload(
+      {
+        username,
+        text: password,
+        submit: Boolean(settings.secretSubmitEnter)
+      },
+      token
+    );
+    ws.send(JSON.stringify(envelope));
+    wipeSecretForm(true);
+    setSecretStatus('已加密发送，正在键入 Mac…');
+  } catch (err) {
+    setSecretStatus(`加密失败：${err.message || '未知错误'}`, 'err');
+  }
+}
+
+openSecretBtn.addEventListener('click', () => {
+  engine.cancelAll();
+  syncSettingsUI();
+  wipeSecretForm(false);
+  if (!secretDialog.open) {
+    secretDialog.showModal();
+    secretPasswordEl.focus();
+  }
+});
+
+secretUsernameEl.addEventListener('input', updateSecretButtons);
+secretPasswordEl.addEventListener('input', updateSecretButtons);
+
+toggleSecretVisBtn.addEventListener('click', () => {
+  const showing = secretPasswordEl.type === 'text';
+  secretPasswordEl.type = showing ? 'password' : 'text';
+  toggleSecretVisBtn.textContent = showing ? '显示' : '隐藏';
+  toggleSecretVisBtn.setAttribute('aria-pressed', showing ? 'false' : 'true');
+});
+
+secretSubmitEnterEl.addEventListener('change', () => {
+  applySettingsUpdate({ secretSubmitEnter: secretSubmitEnterEl.checked });
+});
+
+secretForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  sendEncryptedSecret({ includeUsername: false });
+});
+
+secretSendBothBtn.addEventListener('click', () => {
+  sendEncryptedSecret({ includeUsername: true });
+});
+
+secretDialog.addEventListener('close', () => {
+  wipeSecretForm(false);
 });
 
 pointerSensEl.addEventListener('input', () => {
@@ -342,6 +716,9 @@ dragRelayEl.addEventListener('input', () => {
 });
 orientationLockEl.addEventListener('change', () => {
   applySettingsUpdate({ orientationLock: orientationLockEl.value });
+});
+showQuickBarEl.addEventListener('change', () => {
+  applySettingsUpdate({ showQuickBar: showQuickBarEl.checked });
 });
 feedbackPillEl.addEventListener('change', () => {
   applySettingsUpdate({ showFeedbackPill: feedbackPillEl.checked });
@@ -511,6 +888,18 @@ function connectWebSocket() {
       } else if (msg.t === 'hello' && msg.host) {
         lastHostName = msg.host;
         updateConnectionUI('connected');
+      } else if (msg.t === 'secretAck') {
+        if (msg.ok) {
+          setSecretStatus('已安全键入 Mac', 'ok');
+          showPill('已加密键入密码');
+          if (secretDialog.open) {
+            setTimeout(() => {
+              if (secretDialog.open) secretDialog.close();
+            }, 450);
+          }
+        } else {
+          setSecretStatus(msg.message || 'Mac 校验失败，请重试', 'err');
+        }
       }
     } catch {
       // Ignore malformed server payload

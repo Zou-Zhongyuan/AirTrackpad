@@ -10,6 +10,7 @@ public enum HTTPWebSocketServerError: Error, Sendable {
 public final class HTTPWebSocketServer: @unchecked Sendable {
     public struct Callbacks: Sendable {
         public var onMessage: @Sendable (UUID, IncomingMessage) -> Void
+        public var onSecretInput: @Sendable (UUID, SecretInputPayload) -> Void
         public var onClientConnected: @Sendable (UUID) -> Void
         public var onClientDisconnected: @Sendable (UUID) -> Void
         public var onClientCountChanged: @Sendable (Int) -> Void
@@ -17,12 +18,14 @@ public final class HTTPWebSocketServer: @unchecked Sendable {
 
         public init(
             onMessage: @escaping @Sendable (UUID, IncomingMessage) -> Void = { _, _ in },
+            onSecretInput: @escaping @Sendable (UUID, SecretInputPayload) -> Void = { _, _ in },
             onClientConnected: @escaping @Sendable (UUID) -> Void = { _ in },
             onClientDisconnected: @escaping @Sendable (UUID) -> Void = { _ in },
             onClientCountChanged: @escaping @Sendable (Int) -> Void = { _ in },
             onAllClientsDisconnected: @escaping @Sendable () -> Void = {}
         ) {
             self.onMessage = onMessage
+            self.onSecretInput = onSecretInput
             self.onClientConnected = onClientConnected
             self.onClientDisconnected = onClientDisconnected
             self.onClientCountChanged = onClientCountChanged
@@ -51,6 +54,8 @@ public final class HTTPWebSocketServer: @unchecked Sendable {
         "/style.css": ("style.css", "text/css; charset=utf-8", "no-cache"),
         "/app.js": ("app.js", "application/javascript; charset=utf-8", "no-cache"),
         "/gesture-engine.js": ("gesture-engine.js", "application/javascript; charset=utf-8", "no-cache"),
+        "/secret-crypto.js": ("secret-crypto.js", "application/javascript; charset=utf-8", "no-cache"),
+        "/presets.js": ("presets.js", "application/javascript; charset=utf-8", "no-cache"),
         "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png", "public, max-age=86400"),
         "/icon-192.png": ("icon-192.png", "image/png", "public, max-age=86400"),
         "/icon-512.png": ("icon-512.png", "image/png", "public, max-age=86400")
@@ -62,6 +67,7 @@ public final class HTTPWebSocketServer: @unchecked Sendable {
     private let heartbeatTimeout: TimeInterval
     private let callbacks: Callbacks
     private let hostNameProvider: @Sendable () -> String
+    private let nonceReplayGuard = NonceReplayGuard(capacity: 2048)
 
     private var listener: NWListener?
     private var connections: [UUID: ClientConnection] = [:]
@@ -548,7 +554,7 @@ public final class HTTPWebSocketServer: @unchecked Sendable {
 
         sendRaw(client: client, data: Data(response.utf8))
 
-        let hello = OutgoingMessage.hello(hostName: hostNameProvider(), version: "1.0.0").encodeJSON()
+        let hello = OutgoingMessage.hello(hostName: hostNameProvider(), version: "1.1.0").encodeJSON()
         sendRaw(client: client, data: WebSocketFrameEncoder.encodeText(hello))
 
         callbacks.onClientConnected(clientID)
@@ -687,11 +693,37 @@ public final class HTTPWebSocketServer: @unchecked Sendable {
                 guard let data = text.data(using: .utf8) else { continue }
                 do {
                     let message = try IncomingMessage.decode(from: data)
-                    if case .ping(let ts) = message {
+                    switch message {
+                    case .ping(let ts):
                         let pong = OutgoingMessage.pong(ts: ts).encodeJSON()
                         sendRaw(client: client, data: WebSocketFrameEncoder.encodeText(pong))
+                        callbacks.onMessage(client.id, message)
+
+                    case .typeSecret(let nonce, let ciphertext, let tag):
+                        do {
+                            let payload = try SecretCipher.decrypt(
+                                nonce: nonce,
+                                ciphertext: ciphertext,
+                                tag: tag,
+                                token: tokenStore.currentToken
+                            )
+                            guard nonceReplayGuard.registerIfFresh(nonce) else {
+                                let ack = OutgoingMessage.secretAck(ok: false, message: "重复请求已被拒绝").encodeJSON()
+                                sendRaw(client: client, data: WebSocketFrameEncoder.encodeText(ack))
+                                continue
+                            }
+                            callbacks.onSecretInput(client.id, payload)
+                            callbacks.onMessage(client.id, message)
+                            let ack = OutgoingMessage.secretAck(ok: true, message: nil).encodeJSON()
+                            sendRaw(client: client, data: WebSocketFrameEncoder.encodeText(ack))
+                        } catch {
+                            let ack = OutgoingMessage.secretAck(ok: false, message: "加密校验失败，请重新扫码配对").encodeJSON()
+                            sendRaw(client: client, data: WebSocketFrameEncoder.encodeText(ack))
+                        }
+
+                    default:
+                        callbacks.onMessage(client.id, message)
                     }
-                    callbacks.onMessage(client.id, message)
                 } catch {
                     let errMsg = OutgoingMessage.error(message: "Invalid gesture payload").encodeJSON()
                     sendRaw(client: client, data: WebSocketFrameEncoder.encodeText(errMsg))

@@ -195,6 +195,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                 }
             },
+            onSecretInput: { clientID, payload in
+                synth.handleSecret(payload, from: clientID)
+            },
             onClientDisconnected: { clientID in
                 synth.clientDisconnected(clientID)
             },

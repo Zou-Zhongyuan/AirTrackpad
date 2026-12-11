@@ -50,6 +50,8 @@ struct HTTPWebSocketServerTests {
         try Data("body { background: #000; }".utf8).write(to: dir.appendingPathComponent("style.css"))
         try Data("export const ok = true;".utf8).write(to: dir.appendingPathComponent("gesture-engine.js"))
         try Data("console.log('app');".utf8).write(to: dir.appendingPathComponent("app.js"))
+        try Data("export const cryptoReady = true;".utf8).write(to: dir.appendingPathComponent("secret-crypto.js"))
+        try Data("export const presetsReady = true;".utf8).write(to: dir.appendingPathComponent("presets.js"))
         try Data([0x89, 0x50, 0x4E, 0x47]).write(to: dir.appendingPathComponent("icon-192.png"))
         return dir
     }
@@ -109,6 +111,14 @@ struct HTTPWebSocketServerTests {
         let (_, jsResp) = try await URLSession.shared.data(from: URL(string: "\(baseURL)/gesture-engine.js")!)
         #expect((jsResp as? HTTPURLResponse)?.statusCode == 200)
         #expect((jsResp as? HTTPURLResponse)?.value(forHTTPHeaderField: "Cache-Control") == "no-cache")
+
+        let (_, cryptoResp) = try await URLSession.shared.data(from: URL(string: "\(baseURL)/secret-crypto.js")!)
+        #expect((cryptoResp as? HTTPURLResponse)?.statusCode == 200)
+        #expect((cryptoResp as? HTTPURLResponse)?.value(forHTTPHeaderField: "Cache-Control") == "no-cache")
+
+        let (_, presetsResp) = try await URLSession.shared.data(from: URL(string: "\(baseURL)/presets.js")!)
+        #expect((presetsResp as? HTTPURLResponse)?.statusCode == 200)
+        #expect((presetsResp as? HTTPURLResponse)?.value(forHTTPHeaderField: "Cache-Control") == "no-cache")
 
         // 6. Path traversal / unknown route returns 404
         let (_, notFoundResp) = try await URLSession.shared.data(from: URL(string: "\(baseURL)/../Package.swift")!)
@@ -423,6 +433,85 @@ struct HTTPWebSocketServerTests {
         #expect(disconnectedIDs.withLock { $0 } == [firstID])
         #expect(server.connectedClientCount == 1)
         #expect(!allDisconnected.withLock { $0 })
+    }
+
+    @Test func encryptedSecretInputDecryptionAckAndReplayProtection() async throws {
+        let webDir = try makeTempWebDirectory()
+        defer { try? FileManager.default.removeItem(at: webDir) }
+
+        let (tokenStore, suite) = makeIsolatedTokenStore()
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+
+        let secrets = LockedBox<[SecretInputPayload]>([])
+        let server = HTTPWebSocketServer(
+            tokenStore: tokenStore,
+            webDirectory: webDir,
+            callbacks: .init(
+                onSecretInput: { _, payload in
+                    secrets.withLock { $0.append(payload) }
+                }
+            )
+        )
+
+        let port = try await server.start(port: 0, persistPort: false)
+        defer { server.stop() }
+
+        let conn = try await connectTCP(port: port)
+        defer { conn.cancel() }
+
+        let upgradeReq = [
+            "GET /ws?token=\(tokenStore.currentToken) HTTP/1.1",
+            "Host: 127.0.0.1:\(port)",
+            "Upgrade: websocket",
+            "Connection: Upgrade",
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+            "",
+            ""
+        ].joined(separator: "\r\n")
+        try await sendTCP(conn, data: Data(upgradeReq.utf8))
+
+        let decoder = WebSocketFrameDecoder(requireMask: false)
+        var httpDone = false
+        var buffer = Data()
+        while !httpDone {
+            let chunk = try await receiveTCP(conn)
+            buffer.append(chunk)
+            if let range = buffer.range(of: Data([0x0D, 0x0A, 0x0D, 0x0A])) {
+                decoder.append(Data(buffer[range.upperBound...]))
+                httpDone = true
+            }
+        }
+
+        let payload = SecretInputPayload(username: "user@mac.local", text: "MySecret!99", submit: true)
+        let sealed = try SecretCipher.encrypt(payload, token: tokenStore.currentToken)
+        let frameJSON = #"{"t":"typeSecret","nonce":"\#(sealed.nonce)","ciphertext":"\#(sealed.ciphertext)","tag":"\#(sealed.tag)"}"#
+
+        // 1. Valid encrypted secret succeeds
+        try await sendTCP(conn, data: WebSocketFrameEncoder.encodeMasked(opcode: .text, payload: Data(frameJSON.utf8)))
+        let gotSecret = await waitUntil { secrets.withLock { $0.count == 1 } }
+        #expect(gotSecret)
+        #expect(secrets.withLock { $0.first } == payload)
+
+        // 2. Replaying exact same frame is rejected; 3. Tampered tag is rejected
+        try await sendTCP(conn, data: WebSocketFrameEncoder.encodeMasked(opcode: .text, payload: Data(frameJSON.utf8)))
+        let badJSON = #"{"t":"typeSecret","nonce":"AAECAwQFBgcICQoL","ciphertext":"AQID","tag":"AAAAAAAAAAAAAAAAAAAAAA=="}"#
+        try await sendTCP(conn, data: WebSocketFrameEncoder.encodeMasked(opcode: .text, payload: Data(badJSON.utf8)))
+
+        var textEvents: [String] = []
+        let deadline = Date().addingTimeInterval(2.0)
+        while Date() < deadline && textEvents.count < 4 {
+            let chunk = try await receiveTCP(conn)
+            decoder.append(chunk)
+            for ev in try decoder.drainEvents() {
+                if case .text(let s) = ev {
+                    textEvents.append(s)
+                }
+            }
+        }
+
+        #expect(secrets.withLock { $0.count } == 1)
+        #expect(textEvents.contains { $0.contains(#""t":"secretAck""#) && $0.contains(#""ok":true"#) })
+        #expect(textEvents.filter { $0.contains(#""t":"secretAck""#) && $0.contains(#""ok":false"#) }.count == 2)
     }
 
     // MARK: - Raw TCP Test Helpers

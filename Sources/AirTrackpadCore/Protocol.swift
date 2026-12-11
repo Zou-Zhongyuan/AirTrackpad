@@ -7,6 +7,30 @@ public enum SwipeDirection: String, Codable, Sendable, Equatable {
     case down
 }
 
+public enum SpecialKey: String, Codable, Sendable, Equatable {
+    case slash
+    case enter
+    case escape
+    case tab
+    case backspace
+    case delete
+    case up
+    case down
+    case left
+    case right
+    case space
+    case home
+    case end
+    case a, c, v, x, z
+}
+
+public enum KeyModifier: String, Codable, Sendable, Equatable {
+    case shift
+    case ctrl
+    case alt
+    case cmd
+}
+
 public enum PinchEngine: String, Codable, CaseIterable, Sendable, Equatable, Identifiable {
     case nativeType29
     case iohidScale
@@ -52,6 +76,9 @@ public enum IncomingMessage: Equatable, Sendable {
     case spread4
     case pinch4
     case lookup
+    case key(SpecialKey, modifiers: [KeyModifier])
+    case typeText(text: String, submit: Bool)
+    case typeSecret(nonce: String, ciphertext: String, tag: String)
     case ping(ts: Double?)
 
     private struct RawEnvelope: Decodable {
@@ -68,6 +95,13 @@ public enum IncomingMessage: Equatable, Sendable {
         let naturalSpaces: Bool?
         let dir: String?
         let ts: Double?
+        let key: String?
+        let modifiers: [String]?
+        let text: String?
+        let submit: Bool?
+        let nonce: String?
+        let ciphertext: String?
+        let tag: String?
     }
 
     public static func decode(from data: Data) throws -> IncomingMessage {
@@ -158,6 +192,45 @@ public enum IncomingMessage: Equatable, Sendable {
         case "lookup":
             return .lookup
 
+        case "key":
+            guard let keyRaw = envelope.key else {
+                throw ProtocolError.missingField("key")
+            }
+            guard let specialKey = SpecialKey(rawValue: keyRaw) else {
+                throw ProtocolError.invalidValue("key")
+            }
+            var parsedModifiers: [KeyModifier] = []
+            for rawMod in envelope.modifiers ?? [] {
+                guard let mod = KeyModifier(rawValue: rawMod) else {
+                    throw ProtocolError.invalidValue("modifiers")
+                }
+                if !parsedModifiers.contains(mod) {
+                    parsedModifiers.append(mod)
+                }
+            }
+            return .key(specialKey, modifiers: parsedModifiers)
+
+        case "typeText":
+            guard let text = envelope.text else {
+                throw ProtocolError.missingField("text")
+            }
+            guard !text.isEmpty, text.utf8.count <= 8192 else {
+                throw ProtocolError.invalidValue("text")
+            }
+            return .typeText(text: text, submit: envelope.submit ?? false)
+
+        case "typeSecret":
+            guard let nonce = envelope.nonce, !nonce.isEmpty else {
+                throw ProtocolError.missingField("nonce")
+            }
+            guard let ciphertext = envelope.ciphertext, !ciphertext.isEmpty else {
+                throw ProtocolError.missingField("ciphertext")
+            }
+            guard let tag = envelope.tag, !tag.isEmpty else {
+                throw ProtocolError.missingField("tag")
+            }
+            return .typeSecret(nonce: nonce, ciphertext: ciphertext, tag: tag)
+
         case "ping":
             if let ts = envelope.ts, !ts.isFinite {
                 throw ProtocolError.nonFiniteNumber("ts")
@@ -199,6 +272,23 @@ public enum IncomingMessage: Equatable, Sendable {
         case .spread4: return "四指张开（显示桌面）"
         case .pinch4: return "四指捏合（启动台）"
         case .lookup: return "三指查词"
+        case .key(let specialKey, let modifiers):
+            if specialKey == .enter && modifiers.contains(.shift) {
+                return "按键：⇧↵ 换行"
+            }
+            switch specialKey {
+            case .slash: return "按键：/"
+            case .enter: return "按键：回车"
+            case .escape: return "按键：Esc"
+            case .tab: return "按键：Tab"
+            case .backspace: return "按键：退格"
+            case .delete: return "按键：Delete"
+            case .up, .down, .left, .right: return "按键：方向键"
+            case .space: return "按键：空格"
+            default: return "按键：\(specialKey.rawValue)"
+            }
+        case .typeText: return "文本输入"
+        case .typeSecret: return "安全密码输入"
         case .ping: return "心跳"
         }
     }
@@ -207,6 +297,7 @@ public enum IncomingMessage: Equatable, Sendable {
 public enum OutgoingMessage: Equatable, Sendable {
     case pong(ts: Double?)
     case hello(hostName: String, version: String)
+    case secretAck(ok: Bool, message: String?)
     case error(message: String)
 
     public func encodeJSON() -> String {
@@ -221,6 +312,12 @@ public enum OutgoingMessage: Equatable, Sendable {
             dict["t"] = "hello"
             dict["host"] = hostName
             dict["version"] = version
+        case .secretAck(let ok, let message):
+            dict["t"] = "secretAck"
+            dict["ok"] = ok
+            if let message {
+                dict["message"] = message
+            }
         case .error(let message):
             dict["t"] = "error"
             dict["message"] = message

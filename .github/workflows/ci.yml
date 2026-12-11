@@ -14,12 +14,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check JS syntax & run gesture engine tests
+      - name: Check JS syntax & run JS tests
         run: |
           node --check Web/gesture-engine.js
+          node --check Web/secret-crypto.js
+          node --check Web/presets.js
           node --check Web/app.js
           node --check docs/showcase.js
-          node --test Tests/js/gesture-engine.test.mjs
+          node --test Tests/js/*.test.mjs
 
       - name: Run Swift tests
         run: swift test

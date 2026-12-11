@@ -31,6 +31,8 @@ chmod +x "${MACOS_DIR}/AirTrackpad"
 cp "${ROOT_DIR}/Web/index.html" "${WEB_RES_DIR}/index.html"
 cp "${ROOT_DIR}/Web/style.css" "${WEB_RES_DIR}/style.css"
 cp "${ROOT_DIR}/Web/gesture-engine.js" "${WEB_RES_DIR}/gesture-engine.js"
+cp "${ROOT_DIR}/Web/secret-crypto.js" "${WEB_RES_DIR}/secret-crypto.js"
+cp "${ROOT_DIR}/Web/presets.js" "${WEB_RES_DIR}/presets.js"
 cp "${ROOT_DIR}/Web/app.js" "${WEB_RES_DIR}/app.js"
 
 echo "==> Generating macOS .icns and PWA icons..."
@@ -60,9 +62,9 @@ cat > "${CONTENTS_DIR}/Info.plist" << 'PLIST'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.0.0</string>
+  <string>1.1.0</string>
   <key>CFBundleVersion</key>
-  <string>1</string>
+  <string>2</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>LSUIElement</key>
