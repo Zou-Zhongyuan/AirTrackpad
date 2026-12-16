@@ -56,6 +56,7 @@ public final class HTTPWebSocketServer: @unchecked Sendable {
         "/gesture-engine.js": ("gesture-engine.js", "application/javascript; charset=utf-8", "no-cache"),
         "/secret-crypto.js": ("secret-crypto.js", "application/javascript; charset=utf-8", "no-cache"),
         "/presets.js": ("presets.js", "application/javascript; charset=utf-8", "no-cache"),
+        "/connection-monitor.js": ("connection-monitor.js", "application/javascript; charset=utf-8", "no-cache"),
         "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png", "public, max-age=86400"),
         "/icon-192.png": ("icon-192.png", "image/png", "public, max-age=86400"),
         "/icon-512.png": ("icon-512.png", "image/png", "public, max-age=86400")
