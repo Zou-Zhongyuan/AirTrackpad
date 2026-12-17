@@ -33,6 +33,7 @@ cp "${ROOT_DIR}/Web/style.css" "${WEB_RES_DIR}/style.css"
 cp "${ROOT_DIR}/Web/gesture-engine.js" "${WEB_RES_DIR}/gesture-engine.js"
 cp "${ROOT_DIR}/Web/secret-crypto.js" "${WEB_RES_DIR}/secret-crypto.js"
 cp "${ROOT_DIR}/Web/presets.js" "${WEB_RES_DIR}/presets.js"
+cp "${ROOT_DIR}/Web/connection-monitor.js" "${WEB_RES_DIR}/connection-monitor.js"
 cp "${ROOT_DIR}/Web/app.js" "${WEB_RES_DIR}/app.js"
 
 echo "==> Generating macOS .icns and PWA icons..."

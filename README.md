@@ -119,6 +119,7 @@ flowchart LR
 - **单端口 HTTP + 手写 RFC 6455 WebSocket 服务端**：基于 Apple `Network.framework` 实现，不引入任何第三方库。同时在 `GET /?token=...` 与 `/manifest.json?token=...` 动态注入配对 Token，保证 Safari「添加到主屏幕」持久保留登录态。
 - **遵循 Apple TN3179 本地网络隐私规范**：刻意不发布 Bonjour 服务记录，避免 ad-hoc 签名应用在 macOS 15/26 触发本地网络策略拦截；同时由系统 `mDNSResponder` 自动响应 `.local` 解析。
 - **Mac 26 Tahoe 实测验证的系统集成**：针对 macOS 26 Tahoe 的 `ControlCenter` 状态栏机制、符号热键 32-bit 掩码 ABI 以及 `CoreDockSendNotification`（含 `com.apple.launchpad.toggle` 在 Tahoe `Apps.app` 中的沿用）均经过真实环境验证。
+- **掉线恢复**：手机端每 2 秒发一次心跳，连接建立超过 8 秒或连续 6 秒未收到心跳回复时自动重试。切到后台会结束拖动和按键连发，回到前台时重新连接。配对码被拒绝后暂停自动重试。
 - **亚像素累加与按客户端所有权释放**：滚动与指针均配备浮点余数累加器防止慢速滑动丢帧；三指拖动强制置 `clickState = 1` 防止接力双击选词，并在任何客户端断连、心跳超时或应用退出时按 `clientID` 精确释放左键。
 
 ---
@@ -151,7 +152,7 @@ AirTrackpad/
 
 ```bash
 node --check Web/gesture-engine.js && node --check Web/app.js && node --check docs/showcase.js
-node --test Tests/js/gesture-engine.test.mjs
+node --test Tests/js/*.test.mjs
 ```
 
 ### 2. Swift 核心与服务端回环测试

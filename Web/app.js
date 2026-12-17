@@ -1,3 +1,4 @@
+import { monitorConnection } from './connection-monitor.js';
 import { GestureEngine } from './gesture-engine.js';
 import { encryptSecretPayload } from './secret-crypto.js';
 import {
@@ -144,7 +145,9 @@ let aiManageMode = false;
 let token = resolveToken();
 let ws = null;
 let reconnectTimer = null;
-let heartbeatTimer = null;
+let monitor = null;
+let pairingRejected = false;
+const stopKeyRepeats = new Set();
 let reconnectDelayMs = 400;
 let lastHostName = window.location.host;
 let lastRttMs = null;
@@ -445,6 +448,7 @@ function bindQuickKeyControls(root) {
         repeatTimer = null;
       };
 
+      stopKeyRepeats.add(clearRepeat);
       btn.addEventListener('pointerdown', (e) => {
         if (e.button && e.button !== 0) return;
         handledByPointer = true;
@@ -810,18 +814,22 @@ function releaseKeepAwake() {
   }
 }
 
-function stopHeartbeat() {
-  clearInterval(heartbeatTimer);
-  heartbeatTimer = null;
+function releaseInputs() {
+  for (const stop of stopKeyRepeats) stop();
+  engine.cancelAll();
 }
 
-function startHeartbeat() {
-  stopHeartbeat();
-  heartbeatTimer = setInterval(() => {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ t: 'ping', ts: performance.now() }));
-    }
-  }, 2000);
+function closeConnection() {
+  clearTimeout(reconnectTimer);
+  monitor?.stop();
+  monitor = null;
+  releaseInputs();
+  const previous = ws;
+  ws = null;
+  if (previous) {
+    previous.onopen = previous.onmessage = previous.onerror = previous.onclose = null;
+    previous.close();
+  }
 }
 
 function scheduleReconnect() {
@@ -834,27 +842,14 @@ function scheduleReconnect() {
 }
 
 function reconnectNow() {
-  clearTimeout(reconnectTimer);
+  pairingRejected = false;
   reconnectDelayMs = 400;
   connectWebSocket();
 }
 
 function connectWebSocket() {
-  clearTimeout(reconnectTimer);
-  stopHeartbeat();
-
-  if (ws) {
-    try {
-      ws.onopen = null;
-      ws.onmessage = null;
-      ws.onerror = null;
-      ws.onclose = null;
-      ws.close();
-    } catch {
-      // Ignore close error
-    }
-    ws = null;
-  }
+  closeConnection();
+  if (document.visibilityState === 'hidden' || pairingRejected) return;
 
   if (!token) {
     updateConnectionUI('unauthorized', 'URL 中缺少配对 Token，请使用 Mac 菜单栏二维码重新打开。');
@@ -866,13 +861,26 @@ function connectWebSocket() {
   const url = `${proto}//${window.location.host}/ws?token=${encodeURIComponent(token)}`;
   const socket = new WebSocket(url);
   ws = socket;
+  monitor = monitorConnection({
+    sendPing() {
+      if (ws === socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ t: 'ping', ts: performance.now() }));
+      }
+    },
+    onTimeout() {
+      if (ws !== socket) return;
+      closeConnection();
+      updateConnectionUI('disconnected', 'Mac 响应超时，正在重连…');
+      if (document.visibilityState === 'visible') scheduleReconnect();
+    },
+  });
 
   socket.onopen = () => {
     if (ws !== socket) return;
     reconnectDelayMs = 400;
     lastRttMs = null;
     updateConnectionUI('connected');
-    startHeartbeat();
+    monitor.opened();
     showPill('已连接 Mac');
   };
 
@@ -881,6 +889,7 @@ function connectWebSocket() {
     try {
       const msg = JSON.parse(event.data);
       if (msg.t === 'pong' && typeof msg.ts === 'number') {
+        monitor.pong();
         lastRttMs = Math.max(0, performance.now() - msg.ts);
         if (settingsDialog.open) {
           updateConnectionUI('connected');
@@ -912,9 +921,9 @@ function connectWebSocket() {
 
   socket.onclose = (event) => {
     if (ws !== socket) return;
-    stopHeartbeat();
-    engine.cancelAll();
+    closeConnection();
     if (event.code === 4001) {
+      pairingRejected = true;
       updateConnectionUI('unauthorized', 'Mac 已重置配对码，请扫描新二维码或输入新配对码。');
       return;
     }
@@ -925,25 +934,27 @@ function connectWebSocket() {
   };
 }
 
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') {
-    engine.cancelAll();
-    releaseKeepAwake();
-  } else {
-    ensureKeepAwakeActive();
-    if (!ws || ws.readyState === WebSocket.CLOSED) {
-      reconnectNow();
-    }
-  }
-});
-
-window.addEventListener('pagehide', () => {
-  engine.cancelAll();
+function suspend() {
+  closeConnection();
   releaseKeepAwake();
-});
+}
 
+function resume() {
+  if (document.visibilityState !== 'visible') return;
+  ensureKeepAwakeActive();
+  if (!ws && !pairingRejected) connectWebSocket();
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') suspend();
+  else resume();
+});
+window.addEventListener('pagehide', suspend);
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) resume();
+});
 window.addEventListener('online', () => {
-  reconnectNow();
+  if (!pairingRejected) reconnectNow();
 });
 
 syncSettingsUI();

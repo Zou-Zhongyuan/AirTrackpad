@@ -52,6 +52,7 @@ struct HTTPWebSocketServerTests {
         try Data("console.log('app');".utf8).write(to: dir.appendingPathComponent("app.js"))
         try Data("export const cryptoReady = true;".utf8).write(to: dir.appendingPathComponent("secret-crypto.js"))
         try Data("export const presetsReady = true;".utf8).write(to: dir.appendingPathComponent("presets.js"))
+        try Data("export const monitorReady = true;".utf8).write(to: dir.appendingPathComponent("connection-monitor.js"))
         try Data([0x89, 0x50, 0x4E, 0x47]).write(to: dir.appendingPathComponent("icon-192.png"))
         return dir
     }
@@ -119,6 +120,9 @@ struct HTTPWebSocketServerTests {
         let (_, presetsResp) = try await URLSession.shared.data(from: URL(string: "\(baseURL)/presets.js")!)
         #expect((presetsResp as? HTTPURLResponse)?.statusCode == 200)
         #expect((presetsResp as? HTTPURLResponse)?.value(forHTTPHeaderField: "Cache-Control") == "no-cache")
+        let (_, monitorResp) = try await URLSession.shared.data(from: URL(string: "\(baseURL)/connection-monitor.js")!)
+        #expect((monitorResp as? HTTPURLResponse)?.statusCode == 200)
+        #expect((monitorResp as? HTTPURLResponse)?.value(forHTTPHeaderField: "Cache-Control") == "no-cache")
 
         // 6. Path traversal / unknown route returns 404
         let (_, notFoundResp) = try await URLSession.shared.data(from: URL(string: "\(baseURL)/../Package.swift")!)

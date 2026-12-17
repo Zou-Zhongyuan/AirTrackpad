@@ -6,19 +6,27 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     runs-on: macos-15
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
 
       - name: Check JS syntax & run JS tests
         run: |
           node --check Web/gesture-engine.js
           node --check Web/secret-crypto.js
           node --check Web/presets.js
+          node --check Web/connection-monitor.js
           node --check Web/app.js
           node --check docs/showcase.js
           node --test Tests/js/*.test.mjs
@@ -29,5 +37,6 @@ jobs:
       - name: Build & verify macOS app bundle
         run: |
           ./scripts/build-app.sh
+          test -s build/AirTrackpad.app/Contents/Resources/web/connection-monitor.js
           plutil -lint build/AirTrackpad.app/Contents/Info.plist
           codesign --verify --deep --strict build/AirTrackpad.app
