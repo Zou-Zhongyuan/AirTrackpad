@@ -1,15 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="${1:-v1.0.0}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_DIR="${ROOT_DIR}/build"
+cd "${ROOT_DIR}"
+"${ROOT_DIR}/scripts/build-app.sh"
+
+APP_DIR="${BUILD_DIR}/AirTrackpad.app"
+VERSION="v$(plutil -extract CFBundleShortVersionString raw "${APP_DIR}/Contents/Info.plist")"
+if [[ "${1:-$VERSION}" != "$VERSION" ]]; then
+  echo "Expected $VERSION from Info.plist, got $1" >&2
+  exit 1
+fi
+if [[ "$(lipo -archs "${APP_DIR}/Contents/MacOS/AirTrackpad")" != "arm64" ]]; then
+  echo "The macOS-arm64 archive requires an arm64 build." >&2
+  exit 1
+fi
 ZIP_NAME="AirTrackpad-${VERSION}-macOS-arm64.zip"
 ZIP_PATH="${BUILD_DIR}/${ZIP_NAME}"
-
-cd "${ROOT_DIR}"
-
-"${ROOT_DIR}/scripts/build-app.sh"
 
 echo "==> Creating release archive ${ZIP_PATH}..."
 rm -f "${ZIP_PATH}" "${BUILD_DIR}/SHA256SUMS.txt"
