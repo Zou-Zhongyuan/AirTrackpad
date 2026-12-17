@@ -668,3 +668,80 @@ pre code {
     white-space: nowrap;
   }
 }
+
+/* Mirror the two drag targets in the Finder window. */
+.install-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: clamp(26px, 5vw, 66px);
+}
+.install-visual {
+  overflow: hidden;
+  border-radius: 18px;
+  background: linear-gradient(#fff, #dbebff);
+  color: #10223c;
+  text-align: center;
+  font-size: 14px;
+  padding-bottom: 30px;
+}
+.install-title {
+  position: relative;
+  border-bottom: 1px solid #d5dfef;
+  padding: 11px 0;
+  background: #f6f8fb;
+  font-weight: 600;
+}
+.install-title span {
+  position: absolute;
+  top: 17px;
+  left: 14px;
+  width: 10px;
+  height: 10px;
+  background: #ff6159;
+  border-radius: 50%;
+  box-shadow: 16px 0 #ffbd42, 32px 0 #30c64c;
+}
+.drag-route {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 42px 4% 30px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.drag-route > svg { margin-bottom: 25px; }
+.drag-route div { display: grid; justify-items: center; gap: 8px; }
+.install-steps { counter-reset: stage; margin: 0; padding: 0; list-style: none; }
+.install-steps li { position: relative; padding-left: 44px; }
+.install-steps li + li { margin-top: 22px; }
+.install-steps li::before {
+  counter-increment: stage;
+  content: counter(stage);
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: #8bcaff;
+  background: var(--accent-soft);
+  border-radius: 50%;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  font-weight: 650;
+}
+.install-steps h3, .first-open h3 { margin: 0 0 5px; font-size: 17px; }
+.install-steps p, .first-open p { margin: 0; color: #b1b5c0; font-size: 14.5px; }
+.first-open {
+  margin: 32px 0 52px;
+  border-left: 3px solid #e9b464;
+  padding: 15px 20px;
+  background: #e9b46409;
+}
+.install-panel a, .first-open a { color: #7cc0ff; }
+.package-links { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 12px; font-size: 14px; }
+@media (max-width: 760px) {
+  .install-panel { grid-template-columns: minmax(0, 1fr); }
+  .install-visual { width: min(100%, 465px); margin-inline: auto; }
+  .drag-route { padding-block: 26px 20px; }
+}

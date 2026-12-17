@@ -7,7 +7,7 @@
   <p>
     <a href="https://zou-zhongyuan.github.io/AirTrackpad/"><strong>🌐 在线作品展示与设计博客</strong></a>
     &nbsp;·&nbsp;
-    <a href="https://github.com/Zou-Zhongyuan/AirTrackpad/releases/latest"><strong>⬇️ 下载 macOS v1.1.0（Apple 芯片）</strong></a>
+    <a href="https://github.com/Zou-Zhongyuan/AirTrackpad/releases/download/v1.1.0/AirTrackpad-v1.1.0-macOS-arm64.dmg"><strong>⬇️ 下载 DMG v1.1.0（Apple 芯片）</strong></a>
     &nbsp;·&nbsp;
     <a href="docs/blog-post.md"><strong>📝 独立技术博客文稿</strong></a>
   </p>
@@ -65,11 +65,19 @@
 
 ## 快速安装与使用
 
-### 方式一：直接下载安装包（推荐）
+### 方式一：下载 DMG
 
-1. 前往 [**Releases 最新版本**](https://github.com/Zou-Zhongyuan/AirTrackpad/releases/latest) 下载 `AirTrackpad-v1.1.0-macOS-arm64.zip`。
-2. 解压后将 `AirTrackpad.app` 拖入 `/Applications`（应用程序）目录。
-3. 此包适用于 Apple 芯片和 macOS 14 及以上版本，使用本地 ad-hoc 签名，未经 Apple 公证。可用同一版本的 `SHA256SUMS.txt` 核对 ZIP。若系统阻止打开，可按下方步骤从源码构建。
+[查看安装图解](https://zou-zhongyuan.github.io/AirTrackpad/#quickstart) · [下载 DMG](https://github.com/Zou-Zhongyuan/AirTrackpad/releases/download/v1.1.0/AirTrackpad-v1.1.0-macOS-arm64.dmg) · [DMG 校验文件](https://github.com/Zou-Zhongyuan/AirTrackpad/releases/download/v1.1.0/AirTrackpad-v1.1.0-macOS-arm64.dmg.sha256) · [备用 ZIP](https://github.com/Zou-Zhongyuan/AirTrackpad/releases/download/v1.1.0/AirTrackpad-v1.1.0-macOS-arm64.zip) · [ZIP 校验文件](https://github.com/Zou-Zhongyuan/AirTrackpad/releases/download/v1.1.0/SHA256SUMS.txt)
+
+1. 使用 Apple 芯片 Mac 和 macOS 14 或更新版本。双击打开 DMG，将 AirTrackpad 拖到右侧的 Applications 文件夹，复制完成后推出磁盘映像。使用 ZIP 时，请解压后将应用放入“应用程序”。
+2. 从“应用程序”启动 AirTrackpad。应用仅做本地签名，未经 Apple 公证。若提示开发者身份无法验证，请先核对下载来源及 SHA-256，确认可信后再按 [Apple 的操作说明](https://support.apple.com/zh-cn/102445)在“隐私与安全性”中选择“仍要打开”。如提示恶意软件或文件损坏，请停止安装。
+3. 按下方配对步骤授权并扫码。
+
+将 DMG 和对应的校验文件保存到同一目录，在该目录运行以下命令。
+
+```bash
+shasum -a 256 -c AirTrackpad-v1.1.0-macOS-arm64.dmg.sha256
+```
 
 ### 方式二：从源码一键编译安装（仅需 Command Line Tools，无需完整 Xcode）
 
@@ -137,6 +145,7 @@ AirTrackpad/
     ├── generate-icons.swift       # 生成 macOS .icns 所需 iconset 与 PWA 图标
     ├── build-app.sh               # Release 编译、打包 .app 与 ad-hoc 签名
     ├── install-app.sh             # 安装到 /Applications 并启动
+    ├── package-dmg.sh             # 打包并挂载校验 DMG，需要 dmgbuild 2.0.0
     └── package-release.sh         # 打包 Release ZIP 与 SHA-256 校验文件
 ```
 
