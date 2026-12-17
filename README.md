@@ -7,7 +7,7 @@
   <p>
     <a href="https://zou-zhongyuan.github.io/AirTrackpad/"><strong>🌐 在线作品展示与设计博客</strong></a>
     &nbsp;·&nbsp;
-    <a href="https://github.com/Zou-Zhongyuan/AirTrackpad/releases/latest"><strong>⬇️ 直接下载 macOS v1.0.0</strong></a>
+    <a href="https://github.com/Zou-Zhongyuan/AirTrackpad/releases/latest"><strong>⬇️ 下载 macOS v1.1.0（Apple 芯片）</strong></a>
     &nbsp;·&nbsp;
     <a href="docs/blog-post.md"><strong>📝 独立技术博客文稿</strong></a>
   </p>
@@ -67,13 +67,9 @@
 
 ### 方式一：直接下载安装包（推荐）
 
-1. 前往 [**Releases 最新版本**](https://github.com/Zou-Zhongyuan/AirTrackpad/releases/latest) 下载 `AirTrackpad-v1.0.0-macOS-arm64.zip`。
+1. 前往 [**Releases 最新版本**](https://github.com/Zou-Zhongyuan/AirTrackpad/releases/latest) 下载 `AirTrackpad-v1.1.0-macOS-arm64.zip`。
 2. 解压后将 `AirTrackpad.app` 拖入 `/Applications`（应用程序）目录。
-3. 本开源版本采用本地 ad-hoc 签名（未经过 Apple Developer 公证），首次打开如提示「无法验证开发者」或「已损坏」，可在终端执行一行清除隔离属性后正常打开：
-   ```bash
-   xattr -cr /Applications/AirTrackpad.app
-   open /Applications/AirTrackpad.app
-   ```
+3. 此包适用于 Apple 芯片和 macOS 14 及以上版本，使用本地 ad-hoc 签名，未经 Apple 公证。可用同一版本的 `SHA256SUMS.txt` 核对 ZIP。若系统阻止打开，可按下方步骤从源码构建。
 
 ### 方式二：从源码一键编译安装（仅需 Command Line Tools，无需完整 Xcode）
 
