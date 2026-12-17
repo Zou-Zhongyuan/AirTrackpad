@@ -37,7 +37,7 @@
           <span class="badge">macOS 14+ · Apple Silicon</span>
           <span class="badge">Swift 6 零第三方依赖</span>
           <span class="badge">iPhone Safari 全屏 PWA</span>
-          <span class="badge accent">v1.0.0 开源发布</span>
+          <span class="badge accent">下载版 v1.0.0</span>
         </div>
         <h1>让 iPhone 像 Mac 触控板一样自然</h1>
         <p class="hero-lead">
@@ -290,8 +290,14 @@ open /Applications/AirTrackpad.app</code></pre>
             <p>部分校园网或手机代理 / VPN 会拦截或异常解析 <code>.local</code>（mDNS 组播）。AirTrackpad 默认优先使用直连 IPv4（热点 / USB 共享优先 <code>172.20.10.x</code>，Wi-Fi 优先 <code>en0</code> 局域网 IP），开箱即连；若家用路由器常变动 IP，也可在弹窗里点选 <code>.local</code>（mDNS 备选）。</p>
           </div>
 
+          <div class="faq-card" id="reconnect">
+            <h3>4. 断线或切回 Safari 后怎么办？</h3>
+            <p>最新源码版会在切到后台时结束拖动和按键连发，回到前台自动重连。等待连接超过 8 秒，或连续 6 秒没有收到 Mac 的心跳回复时，手机会再次尝试。若提示配对码失效，请重新扫码。</p>
+            <p><a href="https://github.com/Zou-Zhongyuan/AirTrackpad#readme">查看源码构建说明</a>。以上更新尚未包含在 v1.0.0 下载包中。</p>
+          </div>
+
           <div class="faq-card">
-            <h3>4. 某款软件无法双指捏合缩放？</h3>
+            <h3>5. 某款软件无法双指捏合缩放？</h3>
             <p>不同软件对合成缩放事件的解析不同。展开 Mac 弹窗底部的「诊断与自测」，可在「捏合缩放引擎」中切换 <code>原生手势</code>、<code>IOHID 缩放</code> 或 <code>⌘+/⌘-</code>，并立即用内置自测按钮验证。</p>
           </div>
         </div>
