@@ -20,6 +20,7 @@
 
 html {
   scroll-behavior: smooth;
+  scroll-padding-top: 70px;
 }
 
 body {
@@ -357,7 +358,7 @@ pre code {
 
 .playground-shell {
   display: grid;
-  grid-template-columns: 1.15fr 0.85fr;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
   gap: 20px;
   align-items: stretch;
 }
@@ -411,6 +412,7 @@ pre code {
 
 .telemetry-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -471,7 +473,9 @@ pre code {
   border: 1px solid rgba(255, 255, 255, 0.14);
   font-size: 12px;
   color: #e5e7eb;
-  white-space: nowrap;
+  width: max-content;
+  max-width: calc(100% - 20px);
+  text-align: center;
   z-index: 3;
 }
 
@@ -519,6 +523,12 @@ pre code {
 
 .blog-container {
   max-width: 820px;
+}
+
+.blog-article code,
+.telemetry-head code,
+.faq-card a {
+  overflow-wrap: anywhere;
 }
 
 .blog-article {
@@ -620,7 +630,7 @@ pre code {
   .gesture-grid,
   .playground-shell,
   .faq-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .blog-article {
@@ -630,5 +640,31 @@ pre code {
   .nav-links {
     gap: 12px;
     font-size: 13px;
+  }
+}
+
+@media (max-width: 540px) {
+  html {
+    scroll-padding-top: 92px;
+  }
+
+  .nav-inner {
+    height: auto;
+    padding: 8px 0;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .nav-links {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px;
+    font-size: clamp(12px, 3.4vw, 14px);
+  }
+
+  .nav-links a {
+    padding: 3px 0;
+    white-space: nowrap;
   }
 }
