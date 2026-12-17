@@ -2,7 +2,7 @@
 
 > 开源仓库：[https://github.com/Zou-Zhongyuan/AirTrackpad](https://github.com/Zou-Zhongyuan/AirTrackpad)  
 > 在线作品展示页：[https://zou-zhongyuan.github.io/AirTrackpad/](https://zou-zhongyuan.github.io/AirTrackpad/)  
-> macOS 安装包下载（v1.0.0）：[https://github.com/Zou-Zhongyuan/AirTrackpad/releases/latest](https://github.com/Zou-Zhongyuan/AirTrackpad/releases/latest)
+> [下载 AirTrackpad v1.1.0（macOS 14+，Apple 芯片）](https://github.com/Zou-Zhongyuan/AirTrackpad/releases/download/v1.1.0/AirTrackpad-v1.1.0-macOS-arm64.zip) · [版本说明](https://github.com/Zou-Zhongyuan/AirTrackpad/releases/tag/v1.1.0)
 
 平时在 Mac 上使用触控板时，我几乎不会把它「用力按下去」——所有交互都靠轻点左键、双指右键与惯性滚动、双指捏合缩放、三指拖动、三指轻点查词，以及四指切桌面、调度中心、App Exposé、显示桌面与启动台完成。
 
@@ -62,7 +62,7 @@
 
 ## 三、立即体验
 
-1. 从 [GitHub Releases](https://github.com/Zou-Zhongyuan/AirTrackpad/releases/latest) 下载 `AirTrackpad-v1.0.0-macOS-arm64.zip` 解压放到「应用程序」（首次运行若提示未公证，终端执行 `xattr -cr /Applications/AirTrackpad.app` 后打开即可）；
+1. 下载 [AirTrackpad-v1.1.0-macOS-arm64.zip](https://github.com/Zou-Zhongyuan/AirTrackpad/releases/download/v1.1.0/AirTrackpad-v1.1.0-macOS-arm64.zip)，解压后放到「应用程序」。此版本为本地签名，未经 Apple 公证。
 2. 点击顶部菜单栏触控板图标，一次性授予「辅助功能」权限；
 3. 用 iPhone 相机扫码打开网页后，点 Safari 底部「分享 → 添加到主屏幕」即可永久全屏使用。
 
